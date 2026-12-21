@@ -1,42 +1,45 @@
 import express from "express";
+import db from "./db.js";
 
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
 
+// Turn the comma-separated text columns into arrays for the frontend
+function formatDoctor(row) {
+  return {
+    ...row,
+    available_days: row.available_days.split(","),
+    time_slots: row.time_slots.split(","),
+  };
+}
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
 
-const doctors = [
-  { id: 1, name: "Dr. Anita Sharma", specialization: "Cardiology", experience: 12, consultation_fee: 1500, availability: "available" },
-  { id: 2, name: "Dr. Bikash Thapa", specialization: "Dermatology", experience: 7, consultation_fee: 1000, availability: "available" },
-  { id: 3, name: "Dr. Sunita Rai", specialization: "Pediatrics", experience: 9, consultation_fee: 1200, availability: "unavailable" },
-];
-
 app.get("/api/doctors", (req, res) => {
   const { specialization } = req.query;
-  if (specialization) {
-    const matches = doctors.filter((d) =>
-      d.specialization.toLowerCase().includes(specialization.toLowerCase())
-    );
-    return res.json(matches);
-  }
-  res.json(doctors);
+  const rows = specialization
+    ? db.prepare("SELECT * FROM doctors WHERE specialization LIKE ?").all(`%${specialization}%`)
+    : db.prepare("SELECT * FROM doctors").all();
+  res.json(rows.map(formatDoctor));
 });
 
 app.get("/api/doctors/:id", (req, res) => {
-  const doctor = doctors.find((d) => d.id === Number(req.params.id));
-  if (!doctor) {
+  const row = db.prepare("SELECT * FROM doctors WHERE id = ?").get(Number(req.params.id));
+  if (!row) {
     return res.status(404).json({ error: "Doctor not found" });
   }
-  res.json(doctor);
+  res.json(formatDoctor(row));
 });
 
 app.get("/api/departments", (req, res) => {
-  const departments = [...new Set(doctors.map((d) => d.specialization))];
-  res.json(departments);
+  const rows = db
+    .prepare("SELECT DISTINCT specialization FROM doctors ORDER BY specialization")
+    .all();
+  res.json(rows.map((r) => r.specialization));
 });
 
 app.listen(PORT, "127.0.0.1", () => {
