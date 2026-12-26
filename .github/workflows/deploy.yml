@@ -1,0 +1,36 @@
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, backend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check syntax
+        run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -r -n1 node --check
+
+      - name: Copy files to the app folder
+        run: rsync -a --delete --exclude .git --exclude .github --exclude node_modules --exclude '*.db' ./ /opt/healthcare-backend/
+
+      - name: Install production dependencies
+        working-directory: /opt/healthcare-backend
+        run: npm ci --omit=dev
+
+      - name: Restart service
+        run: sudo /usr/bin/systemctl restart healthcare-backend
+
+      - name: Verify health and status
+        run: |
+          curl -fsS --retry 5 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/api/health
+          systemctl is-active healthcare-backend
